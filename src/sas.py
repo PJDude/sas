@@ -141,7 +141,7 @@ fmin_audio,fmax_audio=20,20000
 logf_min,logf_ini,logf_max=log10(fmin),log10(fini),log10(fmax)
 logf_min_audio,logf_max_audio=log10(fmin_audio),log10(fmax_audio)
 
-current_f=fini
+f_current=fini
 current_logf=logf_ini
 
 dbmin_sample=-121.0
@@ -552,7 +552,7 @@ def configure_combo_items(combo,items,default=None):
         new_val=items[0]
 
     l_info(f'configure_combo_items:{combo},{items},{default},{new_val}')
-    configure_item(combo,items=items,default_value='new_val')
+    configure_item(combo,items=items,default_value=new_val)
     set_value(combo,new_val)
     cfg[combo]=new_val
 
@@ -764,7 +764,7 @@ def build_gui():
 
                                 with table_row():
                                     add_text(default_value='size'); FFT_size_tooltip='FFT size\n\nF3 / Shift+F3'; widget_tooltip(FFT_size_tooltip)
-                                    add_combo(tag='fft_size',items=('512','1024','2048','4096','8192','16384','32768','65536','131072','262144','524288','1048576','2097152'),default_value=cfg['fft_size'],callback=fft_size_callback,width=c2width); widget_tooltip(FFT_size_tooltip)
+                                    add_combo(tag='fft_size',items=('512','1024','2048','4096','8192','16384','32768','65536','131072','262144','524288','1048576','2097152'),default_value=str(cfg['fft_size']),callback=fft_size_callback,width=c2width); widget_tooltip(FFT_size_tooltip)
                                 with table_row():
                                     add_text(default_value='window'); FFT_window_tooltip='FFT window\n\nF4 / Shift+F4' ; widget_tooltip(FFT_window_tooltip)
                                     add_combo(tag='fft_window',items=('ones','hanning','hamming','blackman','bartlett'),default_value=cfg['fft_window'],callback=fft_window_callback,width=c2width); widget_tooltip(FFT_window_tooltip)
@@ -772,7 +772,7 @@ def build_gui():
                                 FFT_buckets_tooltip='Frequency Bin Aggregation\n(equal frequency "buckets" on log scale)\n\nkey: F5 / Shift+F5, (+Ctrl Toggle)'
                                 with table_row():
                                     add_checkbox(tag='fft_fba',label='FBA',callback=fft_fba_callback,default_value=cfg['fft_fba']); widget_tooltip(FFT_buckets_tooltip)
-                                    add_combo(tag='fft_fba_size',items=('512','1024','2048','4096'),default_value=cfg['fft_fba_size'],callback=fft_fba_size_callback,user_data=True,width=c2width); widget_tooltip(FFT_buckets_tooltip)
+                                    add_combo(tag='fft_fba_size',items=('512','1024','2048','4096'),default_value=str(cfg['fft_fba_size']),callback=fft_fba_size_callback,user_data=True,width=c2width); widget_tooltip(FFT_buckets_tooltip)
                                 with table_row():
                                     add_checkbox(tag='fft_smooth',label='Smth',callback=fft_smooth_callback,default_value=cfg['fft_smooth']); FFT_smoothing_tooltip='Smoothing\n\nkey: F6 / Shift+F6 (+Ctrl Toggle)'; widget_tooltip(FFT_smoothing_tooltip)
                                     add_slider_int(tag='fft_smooth_factor',callback=fft_smooth_factor_callback,max_value=12,min_value=1,default_value=cfg['fft_smooth_factor'],format="%d",width=130,track_offset=0.5); widget_tooltip(FFT_smoothing_tooltip)
@@ -812,7 +812,7 @@ def build_gui():
 
                                     with table_row():
                                         add_text(default_value='buckets')
-                                        add_combo(tag='track_buckets',items=('64','128','256'),default_value=cfg['track_buckets'],callback=tracks_buckets_quant_change,width=c2width)
+                                        add_combo(tag='track_buckets',items=('64','128','256'),default_value=str(cfg['track_buckets']),callback=tracks_buckets_quant_change,width=c2width)
                                     with table_row():
                                         add_text(default_value='TDA'); FFT_tooltip6='Time domain averaging'; widget_tooltip(FFT_tooltip6)
                                         add_slider_float(tag='tracks_tda_factor',callback=tracks_tda_factor_callback,max_value=0.95,min_value=0.05,default_value=cfg['tracks_tda_factor'],format="%.2f",width=130,track_offset=0.5); widget_tooltip(FFT_tooltip6)
@@ -1098,7 +1098,7 @@ create_viewport(title=title,vsync=False,decorated=decorated)
 
 HOMEPAGE='https://github.com/PJDude/sas'
 
-f_current=0
+f_current=fini
 playing_state=0
 '''
 2 - on
@@ -1252,19 +1252,18 @@ def save_csv():
     Path(INTERNAL_DIR_CSV).mkdir(parents=True,exist_ok=True)
 
     try:
+        selected_tracks=[track for track in range(tracks) if cfg['show_track'][track]]
         with open(filename,'w',encoding='utf-8') as f:
             f.write("# Created with " + title + "\n")
-            f.write("#frequency[Hz],level[dBFS]\n")
-            f.write("#tracks:" + ','.join([str(track+1) for track in range(tracks) if cfg['show_track'][track]]) + "\n")
+            f.write("#tracks:" + ','.join(str(track+1) for track in selected_tracks) + "\n")
+            f.write("#frequency[Hz]" + ''.join(f",track{track+1}[dBFS]" for track in selected_tracks) + "\n")
 
             for i in range(cfg["track_buckets"]):
-                values=[]
-
-                for track in range(tracks):
-                    if cfg['show_track'][track]:
-                        db=track_line_data_y[track][i]
-                        freq=bucket_tracks_freqs[i]
-                        values.append(f"{round(100*freq)/100},{round(1000*db)/1000}")
+                values=[str(round(100*bucket_tracks_freqs[i])/100)]
+                values.extend(
+                    str(round(1000*track_line_data_y[track][i])/1000)
+                    for track in selected_tracks
+                )
                 f.write(','.join(values) + '\n')
     except Exception as e:
         l_error(f'save_csv_error:{e}')
@@ -1289,19 +1288,18 @@ def amplitude_callback(sender=None, app_data=None,user_data=False):
 def aplitude_log_calc(val):
     return (10.0**(val*0.01) - 1.0)/9.0
 
-AMPLITUDE_LOG=aplitude_log_calc(30)
+AMPLITUDE_LOG=aplitude_log_calc(cfg['amplitude'])
 
 @catch
 def change_f(fpar):
-    global current_logf,two_pi_by_out_samplerate,TRACK_BUCKETS,phase_step_x_phase_i,phase_i,current_bucket
+    global current_logf,f_current,two_pi_by_out_samplerate,TRACK_BUCKETS,phase_step_x_phase_i,phase_i,current_bucket
 
     if fmin_audio<fpar<fmax_audio:
         current_logf=log10(fpar)
-        current_f=fpar
+        f_current=fpar
 
         temp_bucket=logf_to_bucket_tracks(current_logf)
-        if temp_bucket<TRACK_BUCKETS:
-            current_bucket=temp_bucket
+        current_bucket=max(0,min(TRACK_BUCKETS-1,temp_bucket))
 
         set_value("cursor_f", ((fpar,fpar), (0,dbmin)))
         set_value('cursor_f_txt', (fpar, -3))
@@ -1317,6 +1315,8 @@ AMPLITUDE_FACTOR=0
 
 def audio_output_callback(outdata, frames, time, status):
     global phase,playing_state,two_pi,out_channel_buffer_mod_index,phase_step_x_phase_i,out_callbacks,out_errors,out_samples,AMPLITUDE_FACTOR
+
+    outdata.fill(0)
 
     if playing_state==1:
         AMPLITUDE_FACTOR_NEW=AMPLITUDE_LOG
@@ -1403,7 +1403,7 @@ samples_chunks_fifo_get=samples_chunks_fifo.popleft
 ###########################################################
 
 def audio_input_callback(indata, frames, time_info, status):
-    samples_chunks_fifo_put( (indata[:, 0].copy(),status) )
+    samples_chunks_fifo_put( (indata[:, in_channel_buffer_mod_index].copy(),status) )
 
 def go_to_homepage():
     try:
@@ -1437,6 +1437,9 @@ out_api_tooltip='\n'.join([
 def refresh_devices():
     cons_info('Refresh Devices')
     global default_in_dev,default_out_dev,apis,api_name2api,devices
+
+    default_in_dev=None
+    default_out_dev=None
 
     try:
         apis = query_hostapis()
@@ -1508,6 +1511,7 @@ def initial_set_devices():
         in_dev = cfg['in_dev']
         l_info(f'initial_set_devices:{in_dev=},{api['devices']}')
 
+        devices_of_api=[]
         try:
             devices_of_api=[query_devices(dev_id) for dev_id in api['devices']]
         except Exception as e:
@@ -1524,10 +1528,12 @@ def initial_set_devices():
             #in_channel
         else:
             default_input_device=api_name2api[in_api]['default_input_device']
-            if default_input_device!=-1:
-                val=cfg['in_dev']=query_devices(device=default_input_device)['name']
-            else:
-                val=cfg['in_dev']=None
+            try:
+                val=query_devices(device=default_input_device)['name'] if default_input_device!=-1 else None
+            except Exception as e:
+                l_error(f'initial_set_devices input default:{e}')
+                val=None
+            cfg['in_dev']=val
 
             set_value('in_dev',cfg['in_dev'])
             l_info(f'in_dev set by default:{val}')
@@ -1564,6 +1570,7 @@ def initial_set_devices():
         out_dev = cfg['out_dev']
         l_info(f'{out_dev=},{api['devices']}')
 
+        devices_of_api=[]
         try:
             devices_of_api=[query_devices(dev_id) for dev_id in api['devices']]
         except Exception as e:
@@ -1579,10 +1586,12 @@ def initial_set_devices():
             set_value('out_samplerate',cfg['out_samplerate'])
         else:
             default_output_device=api_name2api[out_api]['default_output_device']
-            if default_output_device!=-1:
-                val=cfg['out_dev']=query_devices(device=default_output_device)['name']
-            else:
-                val=cfg['out_dev']=None
+            try:
+                val=query_devices(device=default_output_device)['name'] if default_output_device!=-1 else None
+            except Exception as e:
+                l_error(f'initial_set_devices output default:{e}')
+                val=None
+            cfg['out_dev']=val
 
             set_value('out_dev',cfg['out_dev'])
             l_info(f'out_dev set by default:{val}')
@@ -1611,7 +1620,7 @@ def initial_set_devices():
 out_channel_buffer_mod_index=0
 
 out_blocksize_max=65536
-phase_i = arange(out_blocksize_max,dtype=float64)
+phase_i = arange(out_blocksize_max+1,dtype=float64)
 phase_step_x_phase_i = float64(0) * phase_i
 
 def out_blocksize_changed(sender=None, out_blocksize_str=None,user_data=False):
@@ -1693,6 +1702,7 @@ def out_samplerate_changed(sender=None, app_data=None,user_data=False):
 
     global two_pi_by_out_samplerate
     two_pi_by_out_samplerate = two_pi/float64(get_value('out_samplerate'))
+    change_f(f_current)
 
     if user_data:
         common_precalc()
@@ -1721,6 +1731,7 @@ def out_stream_init():
 
     if stream_out is not None:
         stream_out.close()
+        stream_out=None
         cons_info('OutputStream closed.')
         sleep(0.1)
 
@@ -1781,9 +1792,11 @@ def out_stream_init():
         stream_out.close()
         stream_out=None
         cons_err(f'OutputStream start error:{e}')
+        return
 
     if not stream_out.active:
         cons_err('OutputStream not active.')
+        stream_out.close()
         stream_out=None
 
 def in_stream_init():
@@ -1792,6 +1805,7 @@ def in_stream_init():
 
     if stream_in is not None:
         stream_in.close()
+        stream_in=None
         cons_info('InputStream closed.')
         sleep(0.1)
 
@@ -1816,7 +1830,7 @@ def in_stream_init():
 
     channels=int(get_value('in_channel'))
 
-    in_channel_buffer_mod_index=0
+    in_channel_buffer_mod_index=channels-1
 
     api=cfg['in_api']
 
@@ -1846,9 +1860,11 @@ def in_stream_init():
         stream_in.close()
         stream_in=None
         cons_err(f'InputStream start error:{e}')
+        return
 
     if not stream_in.active:
         cons_err('InputStream not active.')
+        stream_in.close()
         stream_in=None
 
 def show_info(message):
@@ -1952,7 +1968,10 @@ def in_dev_config_items():
     in_api=get_value('in_api')
     l_info(f'in_dev_config_items:{in_api=}')
 
-    api=api_name2api[in_api]
+    api=api_name2api.get(in_api)
+    if api is None:
+        configure_combo_items('in_dev',[])
+        return
 
     try:
         api_devices_indexes=api_name2api[in_api]['devices']
@@ -1987,7 +2006,10 @@ def out_dev_config_items():
     out_api=get_value('out_api')
     l_info(f'out_dev_config_items:{out_api=}')
 
-    api=api_name2api[out_api]
+    api=api_name2api.get(out_api)
+    if api is None:
+        configure_combo_items('out_dev',[])
+        return
 
     try:
         api_devices_indexes=api['devices']
@@ -2032,11 +2054,6 @@ def in_api_callback(sender=None, app_data=None,user_data=False):
     in_api=cfg['in_api']=get_value('in_api')
     cons_opt(f'Input API:{in_api}')
 
-    if user_data:
-        default_input_device=api_name2api[in_api]['default_input_device']
-        if default_input_device!=-1:
-            cfg['in_dev']=query_devices(device=default_input_device)['name']
-
     cfg['allow_all_devices'] = get_value('allow_all_devices')
     in_dev_config_items()
 
@@ -2047,9 +2064,6 @@ def in_api_callback(sender=None, app_data=None,user_data=False):
 def out_api_callback(sender=None, app_data=None,user_data=False):
     in_api=cfg['out_api']=get_value('out_api')
     cons_opt(f'Output API:{in_api}')
-
-    if user_data:
-        cfg['out_dev']=query_devices(device=api_name2api[in_api]['default_output_device'])['name']
 
     out_dev_config_items()
 
@@ -2245,7 +2259,7 @@ def fft_buckets_quant_change(sender=None, app_data=None, call_common=True):
         common_precalc()
 
 def tracks_buckets_quant_change(sender=None, app_data=None,try_to_load=False):
-    global sweep_steps,scale_factor_logf_to_bucket_tracks,log_bucket_tracks_width,log_bucket_tracks_width_by2,TRACK_BUCKETS,bucket_tracks_freqs,track_line_data_y,track_line_data_y_recorded,redraw_recorded_track_line,logf_sweep_step
+    global sweep_steps,scale_factor_logf_to_bucket_tracks,log_bucket_tracks_width,log_bucket_tracks_width_by2,TRACK_BUCKETS,bucket_tracks_freqs,track_line_data_y,track_line_data_y_recorded,redraw_recorded_track_line,logf_sweep_step,current_bucket
 
     TRACK_BUCKETS=cfg['track_buckets']=int(get_value('track_buckets'))
     l_info(f'tracks_buckets_quant_change:{sender},{app_data}')
@@ -2254,6 +2268,7 @@ def tracks_buckets_quant_change(sender=None, app_data=None,try_to_load=False):
     logf_sweep_step=logf_max_audio_m_logf_min_audio/sweep_steps
 
     scale_factor_logf_to_bucket_tracks=TRACK_BUCKETS/logf_max_audio_m_logf_min_audio
+    current_bucket=max(0,min(TRACK_BUCKETS-1,logf_to_bucket_tracks(current_logf)))
     log_bucket_tracks_width=logf_max_audio_m_logf_min_audio/TRACK_BUCKETS
     log_bucket_tracks_width_by2=log_bucket_tracks_width*0.5
 
@@ -2400,13 +2415,19 @@ def out_dev_changed(sender=None, app_data=None,user_data=True):
     l_info(f'out_dev_changed:{dev_name=}')
 
 
-    in_api=get_value('out_api')
-    api=[api for api in query_hostapis() if api['name']==in_api][0]
+    out_api=get_value('out_api')
+    api=api_name2api.get(out_api)
+    devices_of_api=[]
+    if api is not None:
+        try:
+            devices_of_api=[query_devices(dev_id) for dev_id in api['devices']]
+        except Exception as e:
+            cons_err(f'out_dev_changed query error:{e}')
 
-    devices_of_api=[query_devices(dev_id) for dev_id in api['devices']]
-    devices_names_of_api=[dev['name'] for dev in devices_of_api]
-
-    devices_matching=[dev for dev in devices_of_api if dev['name']==dev_name]
+    devices_matching=[
+        dev for dev in devices_of_api
+        if dev['name']==dev_name and dev['max_output_channels']>0
+    ]
 
     if devices_matching:
         device_out_current=devices_matching[0]
@@ -2438,6 +2459,8 @@ def out_dev_changed(sender=None, app_data=None,user_data=True):
         device_out_current=None
         configure_combo_items('out_channel',[])
         configure_combo_items('out_samplerate',[])
+        if user_data:
+            out_stream_init()
 
 device_in_current=None
 def in_dev_changed(sender=None, app_data=None,user_data=False):
@@ -2451,15 +2474,21 @@ def in_dev_changed(sender=None, app_data=None,user_data=False):
 
     in_api=get_value('in_api')
     l_info(f'in_dev_changed:{in_api=}')
-    api=[api for api in query_hostapis() if api['name']==in_api][0]
-
-    api_devices=api['devices']
-    l_info(f'in_dev_changed:{api_devices=}')
-
-    devices_of_api=[query_devices(dev_id) for dev_id in api_devices]
+    api=api_name2api.get(in_api)
+    devices_of_api=[]
+    if api is not None:
+        api_devices=api['devices']
+        l_info(f'in_dev_changed:{api_devices=}')
+        try:
+            devices_of_api=[query_devices(dev_id) for dev_id in api_devices]
+        except Exception as e:
+            cons_err(f'in_dev_changed query error:{e}')
     l_info(f'in_dev_changed:{devices_of_api=}')
 
-    devices_matching=[dev for dev in devices_of_api if dev['name']==dev_name]
+    devices_matching=[
+        dev for dev in devices_of_api
+        if dev['name']==dev_name and dev['max_input_channels']>0
+    ]
 
     if devices_matching:
         device_in_current=devices_matching[0]
@@ -2495,6 +2524,7 @@ def in_dev_changed(sender=None, app_data=None,user_data=False):
 
         if user_data:
             common_precalc()
+            in_stream_init()
 
 def click_callback(sender, button_nr):
     if is_item_hovered("plot"):
@@ -2703,11 +2733,11 @@ def key_press_callback(sender, app_data):
         fft_fill_callback()
     elif app_data==dpg.mvKey_F3:
         items=get_item_configuration('fft_size')['items']
-        configure_item('fft_size',default_value=items[(items.index(get_value('fft_size'))+(1,-1)[Shift]) % len(items)])
+        set_value('fft_size',items[(items.index(get_value('fft_size'))+(1,-1)[Shift]) % len(items)])
         fft_size_callback()
     elif app_data==dpg.mvKey_F4:
         items=get_item_configuration('fft_window')['items']
-        configure_item('fft_window',default_value=items[(items.index(get_value('fft_window'))+(1,-1)[Shift]) % len(items)])
+        set_value('fft_window',items[(items.index(get_value('fft_window'))+(1,-1)[Shift]) % len(items)])
         fft_window_callback()
     elif app_data==dpg.mvKey_F5:
         fft_fba=get_value('fft_fba')
@@ -2716,7 +2746,7 @@ def key_press_callback(sender, app_data):
             set_value('fft_fba',fft_fba)
         else:
             items=get_item_configuration('fft_fba_size')['items']
-            configure_item('fft_fba_size',default_value=items[(items.index(get_value('fft_fba_size'))+(1,-1)[Shift]) % len(items)])
+            set_value('fft_fba_size',items[(items.index(get_value('fft_fba_size'))+(1,-1)[Shift]) % len(items)])
         fft_fba_callback()
     elif app_data==dpg.mvKey_F6:
         fft_smooth=get_value('fft_smooth')
@@ -2727,7 +2757,7 @@ def key_press_callback(sender, app_data):
             minv=get_item_configuration('fft_smooth_factor')['min_value']
             maxv=get_item_configuration('fft_smooth_factor')['max_value']
             items=list(range(minv,maxv+1))
-            configure_item('fft_smooth_factor',default_value=items[(items.index(get_value('fft_smooth_factor'))+(1,-1)[Shift]) % len(items)])
+            set_value('fft_smooth_factor',items[(items.index(get_value('fft_smooth_factor'))+(1,-1)[Shift]) % len(items)])
         fft_smooth_callback()
         fft_smooth_factor_callback()
     elif app_data==dpg.mvKey_F7:
@@ -2746,7 +2776,7 @@ def key_press_callback(sender, app_data):
             elif nextv>maxv:
                 nextv=minv
 
-            configure_item('fft_tda_factor',default_value=nextv)
+            set_value('fft_tda_factor',nextv)
         fft_tda_callback(None,get_value('fft_tda'))
     elif app_data==dpg.mvKey_F12:
         settings_wrapper_toggle()
@@ -2964,7 +2994,22 @@ def help_callback():
     next_check=0
 
 def sd_reinit_callback():
+    global stream_in,stream_out
     cons_info('Terminating PortAudio ...')
+
+    if stream_in is not None:
+        try:
+            stream_in.close()
+        except Exception as in_close_e:
+            cons_err(f'InputStream close error:{in_close_e}')
+        stream_in=None
+
+    if stream_out is not None:
+        try:
+            stream_out.close()
+        except Exception as out_close_e:
+            cons_err(f'OutputStream close error:{out_close_e}')
+        stream_out=None
 
     try:
         _terminate()
@@ -3126,31 +3171,35 @@ def capture_loop():
 
     capture_frames={}
 
-    while CAPTURE:
-        output_frame_buffer(callback=output_frame_buffer_callback_gif)
+    try:
+        while CAPTURE:
+            output_frame_buffer(callback=output_frame_buffer_callback_gif)
 
-        CAPTURE-=1
-        sleep(CAPTURE_INTERVAL)
+            CAPTURE-=1
+            sleep(CAPTURE_INTERVAL)
 
-    if capture_frames:
-        CAPTURE_saving=True
-        timestamp=str(round(time()))
-        duration=int(1000 / CAPTURE_FPS)
+        if capture_frames:
+            CAPTURE_saving=True
+            timestamp=str(round(time()))
+            duration=int(1000 / CAPTURE_FPS)
 
-        max_frame=max(capture_frames.keys())
+            max_frame=max(capture_frames.keys())
 
-        Path(INTERNAL_DIR_IMAGES).mkdir(parents=True,exist_ok=True)
+            Path(INTERNAL_DIR_IMAGES).mkdir(parents=True,exist_ok=True)
 
-        sorted_keys_but_first=list(sorted(capture_frames.keys(),reverse=True))[1:]
+            sorted_keys_but_first=list(sorted(capture_frames.keys(),reverse=True))[1:]
 
-        for i in (1,2,3,4,5):
-            filename=f"recording_{timestamp}_{i}_v.gif"
-            cons_info(f'saving {filename}...')
-            capture_frames[max_frame][0].save(path_join(INTERNAL_DIR_IMAGES,filename),save_all=True,append_images=[capture_frames[key][0] for key in sorted_keys_but_first if not key%i],duration=duration,loop=1)
-            filename=f"recording_{timestamp}_{i}_p.gif"
-            cons_info(f'saving {filename}...')
-            capture_frames[max_frame][1].save(path_join(INTERNAL_DIR_IMAGES,filename),save_all=True,append_images=[capture_frames[key][1] for key in sorted_keys_but_first if not key%i],duration=duration,loop=1)
-
+            for i in (1,2,3,4,5):
+                filename=f"recording_{timestamp}_{i}_v.gif"
+                cons_info(f'saving {filename}...')
+                capture_frames[max_frame][0].save(path_join(INTERNAL_DIR_IMAGES,filename),save_all=True,append_images=[capture_frames[key][0] for key in sorted_keys_but_first if not key%i],duration=duration,loop=1)
+                filename=f"recording_{timestamp}_{i}_p.gif"
+                cons_info(f'saving {filename}...')
+                capture_frames[max_frame][1].save(path_join(INTERNAL_DIR_IMAGES,filename),save_all=True,append_images=[capture_frames[key][1] for key in sorted_keys_but_first if not key%i],duration=duration,loop=1)
+    except Exception as capture_e:
+        cons_err(f'{capture_e=}')
+    finally:
+        CAPTURE=0
         CAPTURE_saving=False
         cons_info('')
 
@@ -3450,9 +3499,10 @@ def main_loop():
                 render_dearpygui_frame()
                 output_frame_buffer(callback=output_frame_buffer_callback)
                 render_dearpygui_frame()
-
+            except Exception as ss_e:
+                cons_err(f'{ss_e=}')
+            finally:
                 schedule_screenshot=False
-
                 show_item('cursor_db_txt')
                 show_item('cursor_f_txt')
                 show_item('cursor_f')
@@ -3466,8 +3516,6 @@ def main_loop():
                 configure_item('mark_text_7',show=False)
                 configure_item('mark_text_8',show=False)
                 configure_item('mark_text',show=False)
-            except Exception as ss_e:
-                cons_err(f'{ss_e=}')
 
         if settings_wrapper_scheduled:
             try:
